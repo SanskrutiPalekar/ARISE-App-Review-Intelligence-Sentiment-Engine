@@ -15,8 +15,9 @@ function createApp() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
   app.use(workspaceMiddleware);
+  const publicDir = path.join(__dirname, '..', 'public');
   app.use(
-    express.static(path.join(__dirname, '..', 'public'), {
+    express.static(publicDir, {
       etag: false,
       maxAge: 0,
       setHeaders: (res) => {
@@ -24,6 +25,10 @@ function createApp() {
       },
     })
   );
+
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
 
   app.get('/health', (req, res) => {
     const db = getDatabase();
