@@ -79,4 +79,13 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp };
+let cachedApp = null;
+function handler(req, res) {
+  if (!cachedApp) {
+    cachedApp = createApp();
+  }
+  return cachedApp(req, res);
+}
+handler.createApp = createApp;
+
+module.exports = handler;
