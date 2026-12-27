@@ -1,0 +1,179 @@
+{
+  "name": "AI App Review Insights Analyser (Phase 3 - Gemini Free Tier)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "analyze-app-reviews",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "analyze-app-reviews"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:3000/api/apps/{{ $json.body.appId }}/ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ weeksLookback: $json.body.weeksLookback || undefined, maxReviewsPerStore: $json.body.maxReviewsPerStore || 100 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-ingest-reviews",
+      "name": "Ingest Public Reviews",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-reviews",
+              "leftValue": "={{ $json.totalReviewsInWindow }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-has-reviews",
+      "name": "Has Reviews?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'skipped', reason: 'No public reviews found in the 8-12 week window.', ingestSummary: $json }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-empty",
+      "name": "Respond: No Reviews",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 460]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:3000/api/apps/{{ $('Webhook Trigger').item.json.body.appId }}/analysis-payload",
+        "options": {}
+      },
+      "id": "node-load-payload",
+      "name": "Load Analysis Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiRequestBody) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-call-gemini",
+      "name": "Gemini Free Tier Analyze",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 220],
+      "notes": "Configure Header Auth credential: Name = x-goog-api-key, Value = your free Google AI Studio key."
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json?.candidates?.[0]?.content?.parts?.[0]?.text;\nif (!rawText) {\n  throw new Error('Gemini API returned no candidate text.');\n}\nconst cleaned = rawText.replace(/^```json\\s*/i, '').replace(/```\\s*$/i, '').trim();\nconst aiOutput = JSON.parse(cleaned);\nconst ingestData = $('Ingest Public Reviews').first().json;\nconst webhookBody = $('Webhook Trigger').first().json.body || {};\n\nreturn [\n  {\n    json: {\n      appId: webhookBody.appId,\n      weeksLookback: webhookBody.weeksLookback,\n      newReviewsAdded: ingestData.insertedCount || 0,\n      aiOutput,\n    },\n  },\n];"
+      },
+      "id": "node-parse-gemini",
+      "name": "Parse Gemini JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1420, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:3000/api/apps/{{ $json.appId }}/analysis-runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ aiOutput: $json.aiOutput, newReviewsAdded: $json.newReviewsAdded, weeksLookback: $json.weeksLookback }) }}",
+        "options": {}
+      },
+      "id": "node-save-run",
+      "name": "Save & Enforce Guardrails",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1660, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'completed', runId: $json.run.id, appName: $json.app.name, metrics: { totalReviews: $json.run.total_reviews_analyzed, newReviewsAdded: $json.run.new_reviews_added, avgRating: $json.run.avg_rating, positivePct: $json.run.positive_pct, neutralPct: $json.run.neutral_pct, negativePct: $json.run.negative_pct }, themeCount: $json.themes.length, issueCount: $json.issues.length, pulseWordCount: $json.run.pulse_json?.word_count, pulseText: $json.run.pulse_text }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-done",
+      "name": "Respond: Analysis Complete",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1900, 220]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Ingest Public Reviews", "type": "main", "index": 0 }]]
+    },
+    "Ingest Public Reviews": {
+      "main": [[{ "node": "Has Reviews?", "type": "main", "index": 0 }]]
+    },
+    "Has Reviews?": {
+      "main": [
+        [{ "node": "Load Analysis Payload", "type": "main", "index": 0 }],
+        [{ "node": "Respond: No Reviews", "type": "main", "index": 0 }]
+      ]
+    },
+    "Load Analysis Payload": {
+      "main": [[{ "node": "Gemini Free Tier Analyze", "type": "main", "index": 0 }]]
+    },
+    "Gemini Free Tier Analyze": {
+      "main": [[{ "node": "Parse Gemini JSON", "type": "main", "index": 0 }]]
+    },
+    "Parse Gemini JSON": {
+      "main": [[{ "node": "Save & Enforce Guardrails", "type": "main", "index": 0 }]]
+    },
+    "Save & Enforce Guardrails": {
+      "main": [[{ "node": "Respond: Analysis Complete", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,7 @@
+.local-n8n
+data
+reports
+tests
+.env
+*.log
+start-n8n.cmd

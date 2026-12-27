@@ -1,0 +1,319 @@
+{
+  "name": "AI App Review Insights Analyser (Phase 5 - Complete with Gmail Draft)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "analyze-app-reviews",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "webhookId": "analyze-app-reviews"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:3000/api/apps/{{ $json.body.appId }}/ingest",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ weeksLookback: $json.body.weeksLookback || undefined, maxReviewsPerStore: $json.body.maxReviewsPerStore || 100 }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-ingest-reviews",
+      "name": "Ingest Public Reviews",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-reviews",
+              "leftValue": "={{ $json.totalReviewsInWindow }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-has-reviews",
+      "name": "Has Reviews?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [620, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'skipped', reason: 'No public reviews found in the 8-12 week window.', ingestSummary: $json }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-empty",
+      "name": "Respond: No Reviews",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [860, 460]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:3000/api/apps/{{ $('Webhook Trigger').item.json.body.appId }}/analysis-payload",
+        "options": {}
+      },
+      "id": "node-load-payload",
+      "name": "Load Analysis Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiRequestBody) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-call-gemini",
+      "name": "Gemini Free Tier Analyze",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1080, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "notes": "Header Auth credential: Name = x-goog-api-key, Value = your free Google AI Studio key."
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json?.candidates?.[0]?.content?.parts?.[0]?.text;\nif (!rawText) {\n  throw new Error('Gemini API returned no candidate text.');\n}\nconst cleaned = rawText.replace(/^```json\\s*/i, '').replace(/```\\s*$/i, '').trim();\nconst aiOutput = JSON.parse(cleaned);\nconst ingestData = $('Ingest Public Reviews').first().json;\nconst webhookBody = $('Webhook Trigger').first().json.body || {};\n\nreturn [\n  {\n    json: {\n      appId: webhookBody.appId,\n      weeksLookback: webhookBody.weeksLookback,\n      recipientEmail: webhookBody.recipientEmail || '',\n      newReviewsAdded: ingestData.insertedCount || 0,\n      aiOutput,\n    },\n  },\n];"
+      },
+      "id": "node-parse-gemini",
+      "name": "Parse Gemini JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:3000/api/apps/{{ $json.appId }}/analysis-runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ aiOutput: $json.aiOutput, newReviewsAdded: $json.newReviewsAdded, weeksLookback: $json.weeksLookback }) }}",
+        "options": {}
+      },
+      "id": "node-save-run",
+      "name": "Save & Enforce Guardrails",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1520, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:3000/api/analysis-runs/{{ $json.run.id }}/reports",
+        "options": {}
+      },
+      "id": "node-generate-reports",
+      "name": "Generate Excel & PDF Reports",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1740, 220]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:3000/api/analysis-runs/{{ $json.runId }}/email-payload{{ $('Webhook Trigger').first().json.body?.recipientEmail ? '?to=' + encodeURIComponent($('Webhook Trigger').first().json.body.recipientEmail) : '' }}",
+        "options": {}
+      },
+      "id": "node-email-payload",
+      "name": "Load Email Draft Payload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1960, 220]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:3000/api/analysis-runs/{{ $('Generate Excel & PDF Reports').first().json.runId }}/download/excel",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "excelFile"
+            }
+          }
+        }
+      },
+      "id": "node-download-excel",
+      "name": "Download Excel Binary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2180, 120]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=http://localhost:3000/api/analysis-runs/{{ $('Generate Excel & PDF Reports').first().json.runId }}/download/pdf",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "pdfFile"
+            }
+          }
+        }
+      },
+      "id": "node-download-pdf",
+      "name": "Download PDF Binary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2400, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const emailData = $('Load Email Draft Payload').first().json;\nconst excelBin = $('Download Excel Binary').first().binary?.excelFile;\nconst pdfBin = $('Download PDF Binary').first().binary?.pdfFile;\n\nif (!excelBin || !pdfBin) {\n  throw new Error('Missing Excel or PDF binary attachment.');\n}\n\nreturn [\n  {\n    json: emailData,\n    binary: {\n      excelFile: excelBin,\n      pdfFile: pdfBin,\n    },\n  },\n];"
+      },
+      "id": "node-combine-attachments",
+      "name": "Combine Excel & PDF Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2620, 220],
+      "notes": "Merges excelFile and pdfFile binaries with email metadata onto one item so Gmail attaches both."
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.htmlBody }}",
+        "options": {
+          "sendTo": "={{ $json.to }}",
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "excelFile"
+              },
+              {
+                "property": "pdfFile"
+              }
+            ]
+          }
+        }
+      },
+      "id": "node-gmail-draft",
+      "name": "Gmail: Create Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2840, 220],
+      "notes": "Connect your free Gmail OAuth2 credential (see docs/GMAIL_OAUTH_SETUP.md). Creates a Draft — never auto-sends."
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=http://localhost:3000/api/analysis-runs/{{ $('Generate Excel & PDF Reports').first().json.runId }}/gmail-draft",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ gmailDraftId: $json.id || $json.draftId || 'created' }) }}",
+        "options": {}
+      },
+      "id": "node-save-draft-id",
+      "name": "Save Gmail Draft ID",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3060, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'completed', runId: $('Generate Excel & PDF Reports').first().json.runId, appName: $('Generate Excel & PDF Reports').first().json.appName, runLabel: $('Generate Excel & PDF Reports').first().json.runLabel, gmailDraftId: $json.gmailDraftId, excel: $('Generate Excel & PDF Reports').first().json.excel, pdf: $('Generate Excel & PDF Reports').first().json.pdf, pulseText: $('Save & Enforce Guardrails').first().json.run.pulse_text }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-done",
+      "name": "Respond: Draft Created",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3280, 220]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Ingest Public Reviews", "type": "main", "index": 0 }]]
+    },
+    "Ingest Public Reviews": {
+      "main": [[{ "node": "Has Reviews?", "type": "main", "index": 0 }]]
+    },
+    "Has Reviews?": {
+      "main": [
+        [{ "node": "Load Analysis Payload", "type": "main", "index": 0 }],
+        [{ "node": "Respond: No Reviews", "type": "main", "index": 0 }]
+      ]
+    },
+    "Load Analysis Payload": {
+      "main": [[{ "node": "Gemini Free Tier Analyze", "type": "main", "index": 0 }]]
+    },
+    "Gemini Free Tier Analyze": {
+      "main": [[{ "node": "Parse Gemini JSON", "type": "main", "index": 0 }]]
+    },
+    "Parse Gemini JSON": {
+      "main": [[{ "node": "Save & Enforce Guardrails", "type": "main", "index": 0 }]]
+    },
+    "Save & Enforce Guardrails": {
+      "main": [[{ "node": "Generate Excel & PDF Reports", "type": "main", "index": 0 }]]
+    },
+    "Generate Excel & PDF Reports": {
+      "main": [[{ "node": "Load Email Draft Payload", "type": "main", "index": 0 }]]
+    },
+    "Load Email Draft Payload": {
+      "main": [[{ "node": "Download Excel Binary", "type": "main", "index": 0 }]]
+    },
+    "Download Excel Binary": {
+      "main": [[{ "node": "Download PDF Binary", "type": "main", "index": 0 }]]
+    },
+    "Download PDF Binary": {
+      "main": [[{ "node": "Combine Excel & PDF Attachments", "type": "main", "index": 0 }]]
+    },
+    "Combine Excel & PDF Attachments": {
+      "main": [[{ "node": "Gmail: Create Draft", "type": "main", "index": 0 }]]
+    },
+    "Gmail: Create Draft": {
+      "main": [[{ "node": "Save Gmail Draft ID", "type": "main", "index": 0 }]]
+    },
+    "Save Gmail Draft ID": {
+      "main": [[{ "node": "Respond: Draft Created", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
