@@ -1,5 +1,4 @@
 const fs = require('fs');
-const PDFDocument = require('pdfkit');
 
 function truncate(text, maxLen) {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
@@ -23,6 +22,7 @@ const PRIORITY_COLORS = {
  */
 function generateWeeklyPulsePdf({ run, app, themes, issues, outputPath }) {
   return new Promise((resolve, reject) => {
+    const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({
       size: 'A4',
       margins: { top: 28, bottom: 14, left: 40, right: 40 },
