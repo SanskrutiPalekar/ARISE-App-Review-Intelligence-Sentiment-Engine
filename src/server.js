@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const config = require('./config');
@@ -27,7 +28,12 @@ function createApp() {
   );
 
   app.get('/', (req, res) => {
-    res.sendFile(path.join(publicDir, 'index.html'));
+    const publicIndex = path.join(publicDir, 'index.html');
+    const bundledIndex = path.join(__dirname, 'views', 'index.html');
+    const target = fs.existsSync(publicIndex) ? publicIndex : bundledIndex;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(fs.readFileSync(target, 'utf8'));
   });
 
   app.get('/health', (req, res) => {

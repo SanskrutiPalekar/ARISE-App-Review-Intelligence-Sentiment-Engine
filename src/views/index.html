@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARISE</title>
+  <link rel="stylesheet" href="/styles.css?v=4" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar: Saved Apps -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">AI</div>
+        <div>
+          <h1>ARISE</h1>
+          <p>App Review Intelligence & Sentiment Engine</p>
+        </div>
+      </div>
+
+      <button id="btnOpenAddModal" class="btn btn-primary btn-full">+ Add New App</button>
+
+      <div class="sidebar-section-label">YOUR SAVED APPS</div>
+      <div id="appsList" class="apps-list">
+        <div class="empty-mini">Loading your saved apps...</div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="privacy-pill">Private Workspace • Zero PII</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <!-- Empty State when no app selected -->
+      <section id="emptyState" class="empty-state hidden">
+        <div class="empty-card">
+          <h2>Turn App Store Reviews into Actionable Product Pulses</h2>
+          <p>
+            Paste your Google Play Store URL (and optionally Apple App Store URL). We automatically fetch
+            the last 8–12 weeks of public reviews, strip all PII, classify up to 5 themes, prioritize P0/P1/P2
+            issues, generate a 5-sheet Excel dashboard + 1-page PDF brief, and save a ready-to-review Gmail draft.
+          </p>
+          <button id="btnEmptyAdd" class="btn btn-primary btn-lg">+ Add Your First App</button>
+        </div>
+      </section>
+
+      <!-- Active App Dashboard -->
+      <section id="dashboardView" class="dashboard hidden">
+        <!-- App Header -->
+        <header class="app-header">
+          <div class="app-header-info">
+            <div class="app-title-row">
+              <h2 id="selectedAppName">—</h2>
+              <div id="storeBadges" class="badges"></div>
+            </div>
+            <div id="selectedAppMeta" class="app-meta"></div>
+          </div>
+
+          <div class="app-header-actions">
+            <button id="btnEditApp" class="btn btn-ghost">Settings</button>
+            <button id="btnDeleteApp" class="btn btn-danger-ghost">Delete</button>
+            <button id="btnRerun" class="btn btn-primary">↻ Re-run Analysis</button>
+          </div>
+        </header>
+
+        <!-- Live Compact Single-Step Progress Card -->
+        <div id="progressBanner" class="progress-card hidden">
+          <div class="progress-top-row">
+            <div class="progress-card-header">
+              <div class="spinner"></div>
+              <div>
+                <strong id="progressTitle">Analyzing your app reviews...</strong>
+                <p id="progressElapsed" class="progress-elapsed">Running in background • 0s elapsed</p>
+              </div>
+            </div>
+            <span id="progressCounter" class="step-counter">Step 1 of 5</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressBarFill" class="progress-bar-fill"></div>
+          </div>
+          <div id="progressStepSlot" class="progress-step-slot"></div>
+        </div>
+
+        <!-- Toast / Notice Banner -->
+        <div id="noticeBanner" class="notice-banner hidden"></div>
+
+        <!-- Run Selector & Downloads Bar -->
+        <div id="runBar" class="run-bar hidden">
+          <div class="run-selector-group">
+            <label for="runSelect">Historical Report:</label>
+            <select id="runSelect" class="select-input"></select>
+            <span id="gmailBadge" class="gmail-badge"></span>
+          </div>
+          <div class="download-actions">
+            <a id="btnDownloadExcel" class="btn btn-excel" href="#" target="_blank">⬇ Excel Dashboard (5 Sheets)</a>
+            <a id="btnDownloadPdf" class="btn btn-pdf" href="#" target="_blank">⬇ Weekly Pulse (1-Page PDF)</a>
+          </div>
+        </div>
+
+        <!-- No Runs Yet State -->
+        <div id="noRunsState" class="card no-runs-card hidden">
+          <h3>No Analysis Runs Yet</h3>
+          <p>Click <strong>Re-run Analysis</strong> above to fetch the last 8–12 weeks of public reviews, classify
+            themes & P0/P1/P2 issues, and generate your Excel dashboard, 1-page PDF, and Gmail draft.</p>
+        </div>
+
+        <!-- Run Content -->
+        <div id="runContent" class="hidden">
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">Reviews Analyzed</span>
+              <strong id="kpiTotal" class="kpi-value">—</strong>
+              <span id="kpiNew" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Average Rating</span>
+              <strong id="kpiRating" class="kpi-value">—</strong>
+              <span id="kpiWindow" class="kpi-sub">—</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Sentiment Split</span>
+              <strong id="kpiSentiment" class="kpi-value">—</strong>
+              <div class="sentiment-bar">
+                <div id="barPos" class="seg-pos"></div>
+                <div id="barNeu" class="seg-neu"></div>
+                <div id="barNeg" class="seg-neg"></div>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Prioritized Issues</span>
+              <strong id="kpiIssues" class="kpi-value">—</strong>
+              <span id="kpiThemes" class="kpi-sub">—</span>
+            </div>
+          </div>
+
+          <!-- Weekly Product Pulse Card -->
+          <section class="card pulse-card">
+            <div class="card-header">
+              <div>
+                <span class="eyebrow">ONE-PAGE WEEKLY PRODUCT PULSE</span>
+                <h3 id="pulseHeadline">—</h3>
+              </div>
+              <span id="pulseWordCount" class="word-pill">0 / 250 words</span>
+            </div>
+            <p id="pulseBody" class="pulse-body"></p>
+
+            <div class="pulse-columns">
+              <div class="pulse-col">
+                <h4>Top 3 Themes</h4>
+                <ol id="pulseThemes" class="pulse-list"></ol>
+              </div>
+              <div class="pulse-col">
+                <h4>3 Genuine Anonymized Quotes</h4>
+                <div id="pulseQuotes" class="quotes-list"></div>
+              </div>
+              <div class="pulse-col">
+                <h4>3 Actionable Recommendations</h4>
+                <ul id="pulseRecs" class="recs-list"></ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- Deep-Dive Tabs -->
+          <div class="tabs-bar">
+            <button class="tab-btn active" data-tab="priorities">Priority Tracker (P0/P1/P2)</button>
+            <button class="tab-btn" data-tab="themes">Theme Analysis (Max 5)</button>
+            <button class="tab-btn" data-tab="weekly">Weekly Comparison</button>
+            <button class="tab-btn" data-tab="reviews">Anonymized Reviews</button>
+          </div>
+
+          <!-- Tab 1: Priority Tracker -->
+          <section id="tab-priorities" class="card tab-panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Issue</th>
+                    <th>Theme</th>
+                    <th>Severity</th>
+                    <th>Freq</th>
+                    <th>User Impact</th>
+                    <th>Biz Impact</th>
+                    <th>Score</th>
+                    <th>Recommended Action</th>
+                  </tr>
+                </thead>
+                <tbody id="issuesTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Tab 2: Theme Analysis -->
+          <section id="tab-themes" class="card tab-panel hidden">
+            <div id="themesGrid" class="themes-grid"></div>
+          </section>
+
+          <!-- Tab 3: Weekly Comparison -->
+          <section id="tab-weekly" class="card tab-panel hidden">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Week / Run</th>
+                    <th>Date</th>
+                    <th>Total Analyzed</th>
+                    <th>New Reviews</th>
+                    <th>Avg Rating</th>
+                    <th>Rating Δ</th>
+                    <th>Positive %</th>
+                    <th>Negative %</th>
+                    <th>P0 Issues</th>
+                    <th>Top Theme</th>
+                  </tr>
+                </thead>
+                <tbody id="weeklyTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Tab 4: Anonymized Reviews -->
+          <section id="tab-reviews" class="card tab-panel hidden">
+            <div class="filter-row">
+              <input id="reviewSearch" type="text" class="text-input" placeholder="Search anonymized reviews..." />
+              <select id="reviewStoreFilter" class="select-input">
+                <option value="all">All Stores</option>
+                <option value="google_play">Google Play</option>
+                <option value="apple_app_store">Apple App Store</option>
+              </select>
+              <select id="reviewSentimentFilter" class="select-input">
+                <option value="all">All Sentiments</option>
+                <option value="Positive">Positive</option>
+                <option value="Neutral">Neutral</option>
+                <option value="Negative">Negative</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Store</th>
+                    <th>Rating</th>
+                    <th>Theme</th>
+                    <th>Sentiment</th>
+                    <th>Review (Zero PII)</th>
+                  </tr>
+                </thead>
+                <tbody id="reviewsTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add / Edit App Modal -->
+  <div id="appModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modalTitle">Add New App</h3>
+        <button id="btnCloseModal" class="btn-icon-close">&times;</button>
+      </div>
+      <form id="appForm">
+        <input type="hidden" id="formAppId" />
+        <div class="form-group">
+          <label for="playStoreUrl">Google Play Store URL <span class="req">*</span></label>
+          <input id="playStoreUrl" type="url" required
+            placeholder="https://play.google.com/store/apps/details?id=com.example.app" />
+        </div>
+        <div class="form-group">
+          <label for="appStoreUrl">Apple App Store URL <span class="opt">(Optional)</span></label>
+          <input id="appStoreUrl" type="url" placeholder="https://apps.apple.com/us/app/your-app/id123456789" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="appName">Display Name <span class="opt">(Auto-detected if blank)</span></label>
+            <input id="appName" type="text" placeholder="e.g., Duolingo" />
+          </div>
+          <div class="form-group">
+            <label for="weeksLookback">Review Window (8–12 Weeks)</label>
+            <select id="weeksLookback">
+              <option value="8">Last 8 weeks</option>
+              <option value="10" selected>Last 10 weeks (Recommended)</option>
+              <option value="12">Last 12 weeks</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="recipientEmail">Gmail Draft Recipient <span class="opt">(Optional)</span></label>
+          <input id="recipientEmail" type="email" placeholder="product-team@company.com" />
+        </div>
+        <div id="runNowWrap" class="form-check">
+          <input id="runImmediately" type="checkbox" checked />
+          <label for="runImmediately">Save &amp; run analysis immediately (fetches reviews, builds Excel + PDF &amp;
+            Gmail draft)</label>
+        </div>
+        <div id="formError" class="form-error hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnCancelModal" class="btn btn-ghost">Cancel</button>
+          <button type="submit" id="btnSubmitApp" class="btn btn-primary">Save App</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js?v=4"></script>
+</body>
+
+</html>
